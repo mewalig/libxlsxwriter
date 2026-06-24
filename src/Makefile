@@ -4,7 +4,8 @@
 #
 # Copyright 2014-2020, John McNamara, jmcnamara@cpan.org
 #
-
+# modified by mewalig 2026-07-23
+#
 # Keep the output quiet by default.
 Q=@
 ifdef V
@@ -106,10 +107,16 @@ SOFLAGS = -shared $(FPIC)
 # Get Env/OS name.
 UNAME := $(shell uname)
 
-# Change make options on OS X.
+# Change make options on OS X, but only for a native (non-cross) build. The
+# -dynamiclib/-install_name flags are Darwin-only; when cross-compiling (e.g.
+# CC=i686-nptl-linux-gnu-gcc) the host uname is still "Darwin" but the GNU
+# cross toolchain rejects them, so keep the default -shared -fPIC for the
+# Linux/ELF target.
 ifeq ($(UNAME), Darwin)
+ifeq ($(strip $(CROSS_COMPILING)),)
 # LIBXLSXWRITER_SO = libxlsxwriter.dylib
 SOFLAGS = -dynamiclib $(FPIC) -install_name $(PREFIX)/lib/$(LIBXLSXWRITER_SO)
+endif
 endif
 
 # Check for MinGW/MinGW64/Cygwin environments.
@@ -141,9 +148,17 @@ SOBJS = $(patsubst %.c,%$(SO_SUFFIX),$(SRCS))
 TOBJS = $(patsubst %.c,%$(TO_SUFFIX),$(SRCS))
 # End of OBJS
 
-# Build the object files and the libraries.
+# Build the object files and the libraries. Set SHARED=no to build and install
+# only the static library (e.g. for a cross-compile where the shared-lib link
+# is undesirable or unsupported).
+ifeq ($(SHARED),no)
+all : $(LIBXLSXWRITER_A)
+	$(Q)rm -f ../lib/$(LIBXLSXWRITER_SO)
+	$(Q)cp $(LIBXLSXWRITER_A) ../lib
+else
 all : $(LIBXLSXWRITER_A) $(LIBXLSXWRITER_SO)
 	$(Q)cp $(LIBXLSXWRITER_A) $(LIBXLSXWRITER_SO) ../lib
+endif
 
 test_lib : libxlsxwriter_test$(A_SUFFIX)
 
