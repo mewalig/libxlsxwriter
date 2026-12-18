@@ -12,6 +12,7 @@
 #include "xlsxwriter/format.h"
 #include "xlsxwriter/utility.h"
 #include "xlsxwriter/third_party/md5.h"
+#include "xlsxwriter/deflate_stream.h"
 
 #define LXW_STR_MAX                      32767
 #define LXW_BUFFER_SIZE                  4096
@@ -167,6 +168,14 @@ lxw_worksheet_new(lxw_worksheet_init_data *init_data)
         worksheet->optimize_tmpfile = tmpfile;
         GOTO_LABEL_ON_MEM_ERROR(worksheet->optimize_tmpfile, mem_error);
         worksheet->file = worksheet->optimize_tmpfile;
+#ifdef LXW_HAS_DEFLATE_STREAM
+        /* Deflate the rows as they are written: the temporary file then
+         * holds about a tenth of the worksheet's XML. */
+        worksheet->optimize_stream =
+            lxw_deflate_stream_new(lxw_deflate_sink_file, tmpfile);
+        GOTO_LABEL_ON_MEM_ERROR(worksheet->optimize_stream, mem_error);
+        worksheet->file = worksheet->optimize_stream->file;
+#endif
     }
 
     worksheet->drawing_rel_ids =
@@ -523,6 +532,17 @@ lxw_worksheet_free(lxw_worksheet *worksheet)
 
     if (worksheet->optimize_row)
         free(worksheet->optimize_row);
+
+#ifdef LXW_HAS_DEFLATE_STREAM
+    /* Set only until the worksheet is written: see
+     * _worksheet_write_optimized_sheet_data(). */
+    if (worksheet->optimize_stream) {
+        lxw_deflate_stream_free(worksheet->optimize_stream);
+        /* A caller may have closed it and set it to NULL already. */
+        if (worksheet->optimize_tmpfile)
+            fclose(worksheet->optimize_tmpfile);
+    }
+#endif
 
     if (worksheet->drawing)
         lxw_drawing_free(worksheet->drawing);
@@ -1699,6 +1719,42 @@ _worksheet_write_sheet_data(lxw_worksheet *self)
     }
 }
 
+#ifdef LXW_HAS_DEFLATE_STREAM
+/*
+ * Copy the deflated rows into the worksheet's XML. Where the packager writes
+ * the XML through a deflate stream (file_stream), the rows go into its zip
+ * entry as they are; otherwise they are inflated into the file.
+ */
+STATIC void
+_worksheet_splice_optimized_rows(lxw_worksheet *self)
+{
+    lxw_deflate_stream *rows = self->optimize_stream;
+    uint8_t failed;
+
+    self->optimize_stream = NULL;
+    failed = lxw_deflate_stream_end_segment(rows) != 0;
+
+    if (!failed && self->file_stream)
+        failed = lxw_deflate_stream_splice(self->file_stream,
+                                           self->optimize_tmpfile, rows->crc,
+                                           rows->size) != 0;
+    else if (!failed)
+        failed = lxw_deflate_inflate_file(self->optimize_tmpfile, self->file)
+            != 0;
+
+    if (failed) {
+        LXW_ERROR("Error copying the rows of a 'constant_memory' worksheet.");
+        /* The packager reports the failure when it finishes the entry. */
+        if (self->file_stream)
+            self->file_stream->error = LXW_TRUE;
+    }
+
+    lxw_deflate_stream_free(rows);
+    fclose(self->optimize_tmpfile);
+    self->optimize_tmpfile = NULL;
+}
+#endif
+
 /*
  * Write the <sheetData> element when the memory optimization is on. In which
  * case we read the data stored in the temp file and rewrite it to the XML
@@ -1717,6 +1773,14 @@ _worksheet_write_optimized_sheet_data(lxw_worksheet *self)
     else {
 
         lxw_xml_start_tag(self->file, "sheetData", NULL);
+
+#ifdef LXW_HAS_DEFLATE_STREAM
+        if (self->optimize_stream) {
+            _worksheet_splice_optimized_rows(self);
+            lxw_xml_end_tag(self->file, "sheetData");
+            return;
+        }
+#endif
 
         /* Flush and rewind the temp file. */
         fflush(self->optimize_tmpfile);

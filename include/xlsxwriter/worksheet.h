@@ -1046,6 +1046,12 @@ typedef struct lxw_worksheet {
 
     STAILQ_ENTRY (lxw_worksheet) list_pointers;
 
+    /* constant_memory mode, where LXW_HAS_DEFLATE_STREAM: the stream that
+     * deflates the rows into optimize_tmpfile, and the stream behind file
+     * while the packager writes the worksheet into its zip entry. */
+    struct lxw_deflate_stream *optimize_stream;
+    struct lxw_deflate_stream *file_stream;
+
 } lxw_worksheet;
 
 /*

@@ -322,6 +322,23 @@ extern "C" {
 #endif
 /* *INDENT-ON* */
 
+/* A C library that opens a FILE on caller-supplied write functions:
+ * funopen() (macOS, the BSDs) or fopencookie() (glibc, musl, emscripten).
+ * Where one exists, constant_memory mode deflates each worksheet's rows as
+ * it writes them (deflate_stream.h); elsewhere, or with
+ * USE_NO_DEFLATE_STREAM, it stages them uncompressed. */
+#ifndef USE_NO_DEFLATE_STREAM
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+    || defined(__OpenBSD__) || defined(__DragonFly__)
+#define LXW_COOKIE_FUNOPEN
+#elif defined(__linux__) || defined(__EMSCRIPTEN__)
+#define LXW_COOKIE_FOPENCOOKIE
+#endif
+#endif
+#if defined(LXW_COOKIE_FUNOPEN) || defined(LXW_COOKIE_FOPENCOOKIE)
+#define LXW_HAS_DEFLATE_STREAM
+#endif
+
 /* Compilers that have a native snprintf() can use it directly. */
 #ifdef _MSC_VER
 #define LXW_HAS_SNPRINTF

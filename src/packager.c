@@ -7,13 +7,21 @@
  *
  */
 
+#include <limits.h>
 #include "xlsxwriter/xmlwriter.h"
 #include "xlsxwriter/packager.h"
 #include "xlsxwriter/hash_table.h"
 #include "xlsxwriter/utility.h"
+#include "xlsxwriter/deflate_stream.h"
 
 STATIC lxw_error _add_file_to_zip(lxw_packager *self, FILE * file,
                                   const char *filename);
+
+#ifdef LXW_HAS_DEFLATE_STREAM
+STATIC lxw_error _add_deflated_worksheet_to_zip(lxw_packager *self,
+                                                lxw_worksheet *worksheet,
+                                                const char *filename);
+#endif
 
 STATIC lxw_error _add_buffer_to_zip(lxw_packager *self, unsigned char *buffer,
                                     size_t buffer_size, const char *filename);
@@ -185,6 +193,14 @@ _write_worksheet_files(lxw_packager *self)
 
         if (worksheet->optimize_row)
             lxw_worksheet_write_single_row(worksheet);
+
+#ifdef LXW_HAS_DEFLATE_STREAM
+        if (worksheet->optimize_stream) {
+            err = _add_deflated_worksheet_to_zip(self, worksheet, sheetname);
+            RETURN_ON_ERROR(err);
+            continue;
+        }
+#endif
 
         worksheet->file = lxw_tmpfile(self->tmpdir);
         if (!worksheet->file)
@@ -1293,6 +1309,78 @@ _add_file_to_zip(lxw_packager *self, FILE * file, const char *filename)
 
     return LXW_NO_ERROR;
 }
+
+#ifdef LXW_HAS_DEFLATE_STREAM
+STATIC int
+_zip_sink(void *ctx, const unsigned char *data, size_t len)
+{
+    zipFile zipfile = ctx;
+
+    while (len) {
+        unsigned int part = len > UINT_MAX ? UINT_MAX : (unsigned int) len;
+
+        if (zipWriteInFileInZip(zipfile, data, part) != ZIP_OK)
+            return -1;
+        data += part;
+        len -= part;
+    }
+    return 0;
+}
+
+/*
+ * Write a constant_memory worksheet straight into its zip entry: the XML is
+ * deflated as it is written and the rows, deflated as they were written, are
+ * copied in as they are. No uncompressed copy of the worksheet is staged.
+ */
+STATIC lxw_error
+_add_deflated_worksheet_to_zip(lxw_packager *self, lxw_worksheet *worksheet,
+                               const char *filename)
+{
+    int16_t error;
+    lxw_deflate_stream *xml;
+    uint8_t failed;
+
+    /* raw: the entry takes deflated data, and its CRC and size at close. */
+    error = zipOpenNewFileInZip4_64(self->zipfile,
+                                    filename,
+                                    &self->zipfile_info,
+                                    NULL, 0, NULL, 0, NULL,
+                                    Z_DEFLATED, Z_DEFAULT_COMPRESSION, 1,
+                                    -MAX_WBITS, DEF_MEM_LEVEL,
+                                    Z_DEFAULT_STRATEGY, NULL, 0, 0, 0,
+                                    self->use_zip64);
+    if (error != ZIP_OK) {
+        LXW_ERROR("Error adding member to zipfile");
+        RETURN_ON_ZIP_ERROR(error, LXW_ERROR_ZIP_FILE_ADD);
+    }
+
+    xml = lxw_deflate_stream_new(_zip_sink, self->zipfile);
+    if (!xml) {
+        LXW_MEM_ERROR();
+        return LXW_ERROR_MEMORY_MALLOC_FAILED;
+    }
+
+    worksheet->file = xml->file;
+    worksheet->file_stream = xml;
+    lxw_worksheet_assemble_xml_file(worksheet);
+    worksheet->file_stream = NULL;
+    worksheet->file = NULL;
+
+    /* A failure to write, or to splice in the rows, is kept in xml. */
+    failed = lxw_deflate_stream_finish(xml) != 0;
+    if (!failed)
+        failed = zipCloseFileInZipRaw64(self->zipfile, xml->size, xml->crc)
+            != ZIP_OK;
+    lxw_deflate_stream_free(xml);
+
+    if (failed) {
+        LXW_ERROR("Error in writing member in the zipfile");
+        return LXW_ERROR_ZIP_FILE_ADD;
+    }
+
+    return LXW_NO_ERROR;
+}
+#endif
 
 STATIC lxw_error
 _add_buffer_to_zip(lxw_packager *self, unsigned char *buffer,
