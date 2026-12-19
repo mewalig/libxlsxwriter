@@ -47,15 +47,9 @@ clean :
 	$(Q)rm -rf test/functional/__pycache__
 	$(Q)rm -f  test/functional/*.pyc
 	$(Q)rm -f  lib/*
-ifndef USE_STANDARD_TMPFILE
 	-$(Q)$(MAKE) clean -C third_party/minizip
-endif
-ifndef USE_STANDARD_TMPFILE
 	-$(Q)$(MAKE) clean -C third_party/tmpfileplus
-endif
-ifndef USE_NO_MD5
 	-$(Q)$(MAKE) clean -C third_party/md5
-endif
 
 # Run the unit tests.
 test : all test_unit test_functional
