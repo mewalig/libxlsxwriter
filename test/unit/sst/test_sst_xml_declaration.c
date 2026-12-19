@@ -17,7 +17,7 @@ CTEST(sst, xml_declaration) {
     char exp[] = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
     FILE* testfile = lxw_tmpfile(NULL);
 
-    lxw_sst *sst = lxw_sst_new();
+    lxw_sst *sst = lxw_sst_new(0);
     sst->file = testfile;
 
     _sst_xml_declaration(sst);

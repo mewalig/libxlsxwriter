@@ -41,7 +41,7 @@ CTEST(merged_range, merged_range01) {
 
     lxw_worksheet *worksheet = lxw_worksheet_new(NULL);
     worksheet->file = testfile;
-    worksheet->sst = lxw_sst_new();
+    worksheet->sst = lxw_sst_new(0);
     worksheet_select(worksheet);
 
     lxw_format *format = lxw_format_new();

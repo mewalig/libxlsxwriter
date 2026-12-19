@@ -11,7 +11,8 @@
 
 int main() {
 
-    lxw_workbook_options options = {LXW_TRUE, NULL, LXW_FALSE};
+    lxw_workbook_options options = {.constant_memory = LXW_TRUE, .tmpdir = NULL,
+                                    .use_zip64 = LXW_FALSE};
 
     /* Use deprecated constructor for testing. */
     lxw_workbook  *workbook  = workbook_new_opt("test_optimize26.xlsx", &options);

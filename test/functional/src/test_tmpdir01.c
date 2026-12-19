@@ -11,7 +11,8 @@
 
 int main() {
 
-    lxw_workbook_options options = {LXW_FALSE, ".", LXW_FALSE};
+    lxw_workbook_options options = {.constant_memory = LXW_FALSE, .tmpdir = ".",
+                                    .use_zip64 = LXW_FALSE};
 
     lxw_workbook  *workbook  = workbook_new_opt("test_tmpdir01.xlsx", &options);
     lxw_worksheet *worksheet = workbook_add_worksheet(workbook, NULL);

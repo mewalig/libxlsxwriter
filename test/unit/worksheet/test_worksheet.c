@@ -118,7 +118,7 @@ CTEST(worksheet, worksheet03) {
 
     lxw_worksheet *worksheet = lxw_worksheet_new(NULL);
     worksheet->file = testfile;
-    worksheet->sst = lxw_sst_new();
+    worksheet->sst = lxw_sst_new(0);
     worksheet_select(worksheet);
 
     worksheet_write_string(worksheet, 0, 0, "Foo", NULL);

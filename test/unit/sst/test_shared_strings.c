@@ -30,7 +30,7 @@ CTEST(sst, sst01) {
 
     FILE* testfile = lxw_tmpfile(NULL);
 
-    lxw_sst *sst = lxw_sst_new();
+    lxw_sst *sst = lxw_sst_new(0);
     sst->file = testfile;
 
     lxw_get_sst_index(sst, "neptune", LXW_FALSE);
@@ -68,7 +68,7 @@ CTEST(sst, sst02) {
 
     FILE* testfile = lxw_tmpfile(NULL);
 
-    lxw_sst *sst = lxw_sst_new();
+    lxw_sst *sst = lxw_sst_new(0);
     sst->file = testfile;
 
     // Test strings with whitespace that must be preserved.

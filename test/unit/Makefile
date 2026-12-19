@@ -16,7 +16,7 @@ INC_DIR        = ../../include
 LIB_DIR        = ../../src
 
 # Flags passed to the C compiler.
-CFLAGS += -DTESTING -DCOLOR_OK -g -Wall -Wextra -Wno-unused-parameter
+CFLAGS := -I$(INC_DIR) $(CFLAGS) -DTESTING -DCOLOR_OK -g -Wall -Wextra -Wno-unused-parameter
 
 
 # All tests produced by this Makefile.
@@ -104,7 +104,7 @@ clean :
 # Builds the tests.
 #
 test_all : test_all.o $(OBJS) $(LIBS_A)
-	$(Q)$(CC) $(CFLAGS) -I$(INC_DIR) -o $@ $^ $(LIBS_O)
+	$(Q)$(CC) $(CFLAGS) -o $@ $^ $(LIBS_O)
 
 
 ###############################################################################
