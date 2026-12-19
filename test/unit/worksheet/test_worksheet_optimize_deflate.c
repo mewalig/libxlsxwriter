@@ -192,4 +192,63 @@ CTEST(worksheet, optimize_deflate_free_closed_tmpfile) {
     lxw_worksheet_free(worksheet);
 }
 
+/* A sink that accepts its first ok calls and fails the rest. */
+typedef struct failing_sink {
+    int ok;
+    int calls;
+} failing_sink;
+
+static int
+failing_sink_write(void *ctx, const unsigned char *data, size_t len)
+{
+    failing_sink *sink = (failing_sink *) ctx;
+
+    (void) data;
+    (void) len;
+    return sink->calls++ < sink->ok ? 0 : -1;
+}
+
+/* The sink fails: the stream returns the error, keeps returning it, and
+ * calls the sink no more. */
+CTEST(worksheet, optimize_deflate_sink_error) {
+
+    failing_sink sink = { 0, 0 };
+    lxw_deflate_stream *s = lxw_deflate_stream_new(failing_sink_write, &sink);
+
+    ASSERT_TRUE(s != NULL);
+    fputs("hello, world", s->file);
+    ASSERT_EQUAL(-1, lxw_deflate_stream_end_segment(s));
+    ASSERT_EQUAL(1, sink.calls);
+    ASSERT_TRUE(s->error);
+
+    ASSERT_EQUAL(-1, lxw_deflate_stream_finish(s));
+    ASSERT_EQUAL(1, sink.calls);
+
+    lxw_deflate_stream_free(s);
+}
+
+/* The sink fails while a segment is copied: the splice returns the error
+ * and the stream's size leaves the segment out. */
+CTEST(worksheet, optimize_deflate_splice_sink_error) {
+
+    failing_sink sink = { 1, 0 };
+    FILE *seg = lxw_tmpfile(NULL);
+    lxw_deflate_stream *s = lxw_deflate_stream_new(failing_sink_write, &sink);
+
+    ASSERT_TRUE(seg != NULL);
+    ASSERT_TRUE(s != NULL);
+    fputs("segment", seg);
+    fputs("hello", s->file);
+    ASSERT_EQUAL(-1, lxw_deflate_stream_splice(s, seg, 0, 7));
+    ASSERT_EQUAL(2, sink.calls);
+    ASSERT_TRUE(s->error);
+    ASSERT_EQUAL(5, (int) s->size);
+
+    ASSERT_EQUAL(-1, lxw_deflate_stream_finish(s));
+    ASSERT_EQUAL(2, sink.calls);
+
+    lxw_deflate_stream_free(s);
+    fclose(seg);
+}
+
 #endif
