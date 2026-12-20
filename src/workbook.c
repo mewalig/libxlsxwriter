@@ -1590,7 +1590,7 @@ workbook_new_opt(const char *filename, lxw_workbook_options *options)
     TAILQ_INIT(workbook->defined_names);
 
     /* Add the shared strings table. */
-    workbook->sst = lxw_sst_new(options ? options->sst_memory : 0);
+    workbook->sst = lxw_sst_new(0);
     GOTO_LABEL_ON_MEM_ERROR(workbook->sst, mem_error);
 
     /* Add the default workbook properties. */
@@ -1624,6 +1624,7 @@ workbook_new_opt(const char *filename, lxw_workbook_options *options)
         workbook->options.constant_memory = options->constant_memory;
         workbook->options.tmpdir = lxw_strdup(options->tmpdir);
         workbook->options.use_zip64 = options->use_zip64;
+        workbook_set_sst_memory(workbook, options->sst_memory);
     }
 
     workbook->max_url_length = 2079;
@@ -1646,7 +1647,7 @@ workbook_add_worksheet(lxw_workbook *self, const char *sheetname)
     lxw_worksheet *worksheet = NULL;
     lxw_worksheet_name *worksheet_name = NULL;
     lxw_error error;
-    lxw_worksheet_init_data init_data = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    lxw_worksheet_init_data init_data = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     char *new_name = NULL;
 
     if (sheetname) {
@@ -1682,7 +1683,6 @@ workbook_add_worksheet(lxw_workbook *self, const char *sheetname)
     init_data.index = self->num_sheets;
     init_data.sst = self->sst;
     init_data.optimize = self->options.constant_memory;
-    init_data.sst_memory = self->options.sst_memory;
     init_data.active_sheet = &self->active_sheet;
     init_data.first_sheet = &self->first_sheet;
     init_data.tmpdir = self->options.tmpdir;
@@ -1732,7 +1732,7 @@ workbook_add_chartsheet(lxw_workbook *self, const char *sheetname)
     lxw_chartsheet *chartsheet = NULL;
     lxw_chartsheet_name *chartsheet_name = NULL;
     lxw_error error;
-    lxw_worksheet_init_data init_data = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    lxw_worksheet_init_data init_data = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     char *new_name = NULL;
 
     if (sheetname) {
@@ -1769,7 +1769,6 @@ workbook_add_chartsheet(lxw_workbook *self, const char *sheetname)
     init_data.index = self->num_sheets;
     init_data.sst = self->sst;
     init_data.optimize = self->options.constant_memory;
-    init_data.sst_memory = self->options.sst_memory;
     init_data.active_sheet = &self->active_sheet;
     init_data.first_sheet = &self->first_sheet;
     init_data.tmpdir = self->options.tmpdir;
@@ -2405,6 +2404,20 @@ workbook_set_vba_name(lxw_workbook *self, const char *name)
     }
 
     self->vba_codename = lxw_strdup(name);
+
+    return LXW_NO_ERROR;
+}
+
+/*
+ * Set the shared string table budget of a constant_memory workbook.
+ */
+lxw_error
+workbook_set_sst_memory(lxw_workbook *self, uint64_t bytes)
+{
+    if (self->options.constant_memory) {
+        self->sst->max_memory = bytes;
+        self->sst->miss_run = 0;
+    }
 
     return LXW_NO_ERROR;
 }

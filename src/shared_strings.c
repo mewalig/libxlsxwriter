@@ -54,8 +54,7 @@ lxw_sst_new(uint64_t max_memory)
     /* Initialize the RB tree. */
     RB_INIT(sst->rb_tree);
 
-    /* Initialize max_memory */
-    /* sst->max_memory = max_memory; */
+    sst->max_memory = max_memory;
 
     return sst;
 
@@ -88,9 +87,19 @@ lxw_sst_free(lxw_sst *sst)
         }
     }
 
+    free(sst->spare);
     free(sst->order_list);
     free(sst->rb_tree);
     free(sst);
+}
+
+/*
+ * Bytes an entry for string adds to used_memory.
+ */
+STATIC uint64_t
+_sst_entry_cost(const char *string)
+{
+    return sizeof(struct sst_element) + (uint64_t) strlen(string) + 1;
 }
 
 /*
@@ -243,47 +252,84 @@ lxw_sst_assemble_xml_file(lxw_sst *self)
  *
  ****************************************************************************/
 /*
- * Add to or find a string in the SST SharedString table and return it's index.
+ * Add to or find a string in the SST SharedString table and return its entry.
  */
 struct sst_element *
 lxw_get_sst_index(lxw_sst *sst, const char *string, uint8_t is_rich_string)
 {
     struct sst_element *element;
     struct sst_element *existing_element;
+    uint64_t cost;
+    /* miss_run after a hit: 0, or for a probe the start of a probe window. */
+    uint32_t hit_run = 0;
 
-/*   uint64_t max_memory = sst->max_memory; */
-
-    /* Create an sst element to potentially add to the table. */
-    element = calloc(1, sizeof(struct sst_element));
-    if (!element)
-        return NULL;
-
-    /* Create potential new element with the string and its index. */
-    element->index = sst->unique_count;
-
-    /* defer strdup until we know we will keep this element */
-    element->string = (char *)string;
-    element->is_rich_string = is_rich_string;
-
-    /* Try to insert it and see whether we already have that string. */
-    existing_element = RB_INSERT(sst_rb_tree, sst->rb_tree, element);
-
-    /* If existing_element is not NULL, then it already existed. */
-    /* Free new created element. */
-    if (existing_element) {
-      free(element);
-      sst->string_count++;
-      return existing_element;
+    if (sst->miss_run >= LXW_SST_MISS_RUN_MAX) {
+        /* Lookups have stopped: only every LXW_SST_LATCH_PROBE_INTERVAL-th
+         * string goes on. */
+        if (++sst->miss_run - LXW_SST_MISS_RUN_MAX
+            < LXW_SST_LATCH_PROBE_INTERVAL)
+            return NULL;
+        /* A miss below brings miss_run back to LXW_SST_MISS_RUN_MAX. */
+        sst->miss_run = LXW_SST_MISS_RUN_MAX - 1;
+        hit_run = LXW_SST_MISS_RUN_MAX - LXW_SST_LATCH_PROBE_INTERVAL;
     }
 
-    /* we know we will keep this element. dupe the string now */
-    element->string = lxw_strdup(string);
+    cost = _sst_entry_cost(string);
+    if (sst->max_memory && sst->used_memory + cost > sst->max_memory) {
+        /* No room for a new entry: only an existing one can be returned.
+         * Mostly new strings make the lookups a waste, so a long run of
+         * misses stops them (see miss_run). */
+        struct sst_element key;
 
-    /* If it didn't exist, also add it to the insertion order linked list. */
+        key.string = (char *) string;
+        existing_element = RB_FIND(sst_rb_tree, sst->rb_tree, &key);
+        if (existing_element) {
+            sst->miss_run = hit_run;
+            sst->string_count++;
+        }
+        else
+            sst->miss_run++;
+        return existing_element;
+    }
+
+    if (!sst->spare) {
+        sst->spare = LXW_TESTABLE_ALLOC(calloc(1, sizeof(struct sst_element)));
+        if (!sst->spare)
+            goto alloc_failed;
+    }
+    element = sst->spare;
+
+    /* Insert with the caller's string as the key: one descent finds an
+     * existing entry or places the new one. */
+    element->string = (char *) string;
+    existing_element = RB_INSERT(sst_rb_tree, sst->rb_tree, element);
+    if (existing_element) {
+        sst->miss_run = hit_run;
+        sst->string_count++;
+        return existing_element;
+    }
+
+    element->string = LXW_TESTABLE_ALLOC(lxw_strdup(string));
+    if (!element->string) {
+        RB_REMOVE(sst_rb_tree, sst->rb_tree, element);
+        goto alloc_failed;
+    }
+
+    sst->spare = NULL;
+    element->index = sst->unique_count;
+    element->is_rich_string = is_rich_string;
     STAILQ_INSERT_TAIL(sst->order_list, element, sst_order_pointers);
 
-    /* Update SST string counts. */
+    sst->miss_run = 0;
     sst->string_count++;
     sst->unique_count++;
+    sst->used_memory += cost;
     return element;
+
+alloc_failed:
+    /* A probe whose allocation fails counts as a probe miss, so lookups
+     * stay stopped. */
+    if (hit_run)
+        sst->miss_run = LXW_SST_MISS_RUN_MAX;
+    return NULL;
 }

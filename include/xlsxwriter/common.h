@@ -25,6 +25,18 @@
 #define STATIC
 #endif
 
+/* LXW_TESTABLE_ALLOC(call) is call; in TESTING builds it is NULL instead
+ * when lxw_test_alloc_fails() says so, for allocation-failure tests. */
+#ifndef TESTING
+#define LXW_TESTABLE_ALLOC(call) (call)
+#else
+/* Set to n > 0 to fail only the n-th LXW_TESTABLE_ALLOC() after this point;
+ * 0, the default, fails none. */
+extern unsigned lxw_test_alloc_fail_countdown;
+int lxw_test_alloc_fails(void);
+#define LXW_TESTABLE_ALLOC(call) (lxw_test_alloc_fails() ? NULL : (call))
+#endif
+
 #if __GNUC__ >= 5
 #define DEPRECATED(func, msg) func __attribute__ ((deprecated(msg)))
 #elif defined(_MSC_VER)
@@ -333,8 +345,9 @@ extern "C" {
 /* A C library that opens a FILE on caller-supplied write functions:
  * funopen() (macOS, the BSDs) or fopencookie() (glibc, musl, emscripten).
  * Where one exists, constant_memory mode deflates each worksheet's rows as
- * it writes them (deflate_stream.h); elsewhere, or with
- * USE_NO_DEFLATE_STREAM, it stages them uncompressed. */
+ * it writes them, and the packager deflates those worksheets and the shared
+ * string table straight into the zip (deflate_stream.h); elsewhere, or with
+ * USE_NO_DEFLATE_STREAM, they are staged uncompressed. */
 #ifndef USE_NO_DEFLATE_STREAM
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
     || defined(__OpenBSD__) || defined(__DragonFly__)

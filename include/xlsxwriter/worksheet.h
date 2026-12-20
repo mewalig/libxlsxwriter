@@ -43,8 +43,6 @@
 #ifndef __LXW_WORKSHEET_H__
 #define __LXW_WORKSHEET_H__
 
-#define USES_SST(data) (!data->optimize || (data->sst && data->sst->max_memory))
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -1061,7 +1059,6 @@ typedef struct lxw_worksheet_init_data {
     uint32_t index;
     uint8_t hidden;
     uint8_t optimize;
-    uint64_t sst_memory;
     uint16_t *active_sheet;
     uint16_t *first_sheet;
     lxw_sst *sst;

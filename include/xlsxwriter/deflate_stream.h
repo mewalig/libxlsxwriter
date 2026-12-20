@@ -5,8 +5,9 @@
  *
  * deflate_stream - a FILE whose text is deflated, as it is written, into a
  * sink. constant_memory mode writes each worksheet's rows through one into a
- * temporary file, and the packager writes the worksheet's XML through
- * another into its zip entry, so that no worksheet is staged uncompressed.
+ * temporary file, and the packager writes each constant_memory worksheet's
+ * XML and the shared string table through another into its zip entry, so
+ * that neither is staged uncompressed.
  *
  * The output is raw deflate data (no zlib or gzip wrapper) in segments. A
  * segment ends byte-aligned without a final block, so segments made by

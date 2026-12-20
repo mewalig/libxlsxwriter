@@ -101,8 +101,8 @@ STATIC ssize_t
 _cookie_write(void *cookie, const char *buf, size_t len)
 {
     /* A large fwrite() can bypass stdio's buffer and pass its whole length
-     * here; _write() takes at most UINT_MAX bytes, which no worksheet
-     * write reaches. */
+     * here; _write() takes at most UINT_MAX bytes, which no worksheet or
+     * shared string write reaches. */
     if (len > UINT_MAX)
         return -1;
     return _write((lxw_deflate_stream *) cookie, buf, len) ? -1 : (ssize_t) len;

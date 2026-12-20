@@ -409,6 +409,17 @@ lxw_datetime_to_excel_date(lxw_datetime *datetime, uint8_t date_1904)
     return days + seconds;
 }
 
+#ifdef TESTING
+unsigned lxw_test_alloc_fail_countdown;
+
+int
+lxw_test_alloc_fails(void)
+{
+    return lxw_test_alloc_fail_countdown
+        && --lxw_test_alloc_fail_countdown == 0;
+}
+#endif
+
 /* Simple strdup() implementation since it isn't ANSI C. */
 char *
 lxw_strdup(const char *str)

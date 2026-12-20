@@ -21,7 +21,7 @@ int main() {
     worksheet_write_url        (worksheet, CELL("A1"), "http://www.perl.com/", NULL);
     worksheet_write_formula_num(worksheet, CELL("A1"), "=1+1", NULL, 2);
 
-    workbook->sst->string_count = 0;
+    workbook->sst->unique_count = 0;
 
     return workbook_close(workbook);
 }

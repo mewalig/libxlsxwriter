@@ -18,9 +18,11 @@ STATIC lxw_error _add_file_to_zip(lxw_packager *self, FILE * file,
                                   const char *filename);
 
 #ifdef LXW_HAS_DEFLATE_STREAM
-STATIC lxw_error _add_deflated_worksheet_to_zip(lxw_packager *self,
-                                                lxw_worksheet *worksheet,
-                                                const char *filename);
+STATIC lxw_error _add_deflated_part_to_zip(lxw_packager *self,
+                                           const char *filename,
+                                           void (*assemble) (void *ctx,
+                                                             lxw_deflate_stream *xml),
+                                           void *ctx);
 #endif
 
 STATIC lxw_error _add_buffer_to_zip(lxw_packager *self, unsigned char *buffer,
@@ -169,6 +171,36 @@ _write_workbook_file(lxw_packager *self)
     return LXW_NO_ERROR;
 }
 
+#ifdef LXW_HAS_DEFLATE_STREAM
+/*
+ * Assemble a constant_memory worksheet into xml, splicing in its rows.
+ */
+STATIC void
+_assemble_deflated_worksheet(void *ctx, lxw_deflate_stream *xml)
+{
+    lxw_worksheet *worksheet = ctx;
+
+    worksheet->file = xml->file;
+    worksheet->file_stream = xml;
+    lxw_worksheet_assemble_xml_file(worksheet);
+    worksheet->file_stream = NULL;
+    worksheet->file = NULL;
+}
+
+/*
+ * Assemble the shared string table into xml.
+ */
+STATIC void
+_assemble_deflated_sst(void *ctx, lxw_deflate_stream *xml)
+{
+    lxw_sst *sst = ctx;
+
+    sst->file = xml->file;
+    lxw_sst_assemble_xml_file(sst);
+    sst->file = NULL;
+}
+#endif
+
 /*
  * Write the worksheet files.
  */
@@ -196,7 +228,9 @@ _write_worksheet_files(lxw_packager *self)
 
 #ifdef LXW_HAS_DEFLATE_STREAM
         if (worksheet->optimize_stream) {
-            err = _add_deflated_worksheet_to_zip(self, worksheet, sheetname);
+            err = _add_deflated_part_to_zip(self, sheetname,
+                                            _assemble_deflated_worksheet,
+                                            worksheet);
             RETURN_ON_ERROR(err);
             continue;
         }
@@ -582,12 +616,18 @@ STATIC lxw_error
 _write_shared_strings_file(lxw_packager *self)
 {
     lxw_sst *sst = self->workbook->sst;
+#ifndef LXW_HAS_DEFLATE_STREAM
     lxw_error err;
+#endif
 
     /* Skip the sharedStrings file if there are no shared strings. */
-    if (!sst->string_count)
+    if (!sst->unique_count)
         return LXW_NO_ERROR;
 
+#ifdef LXW_HAS_DEFLATE_STREAM
+    return _add_deflated_part_to_zip(self, "xl/sharedStrings.xml",
+                                     _assemble_deflated_sst, sst);
+#else
     sst->file = lxw_tmpfile(self->tmpdir);
     if (!sst->file)
         return LXW_ERROR_CREATING_TMPFILE;
@@ -600,6 +640,7 @@ _write_shared_strings_file(lxw_packager *self)
     fclose(sst->file);
 
     return LXW_NO_ERROR;
+#endif
 }
 
 /*
@@ -932,7 +973,7 @@ _write_content_types_file(lxw_packager *self)
         lxw_ct_add_comment_name(content_types, filename);
     }
 
-    if (workbook->sst->string_count)
+    if (workbook->sst->unique_count)
         lxw_ct_add_shared_strings(content_types);
 
     if (!STAILQ_EMPTY(self->workbook->custom_properties))
@@ -993,7 +1034,7 @@ _write_workbook_rels_file(lxw_packager *self)
     lxw_add_document_relationship(rels, "/theme", "theme/theme1.xml");
     lxw_add_document_relationship(rels, "/styles", "styles.xml");
 
-    if (workbook->sst->string_count)
+    if (workbook->sst->unique_count)
         lxw_add_document_relationship(rels, "/sharedStrings",
                                       "sharedStrings.xml");
 
@@ -1328,13 +1369,16 @@ _zip_sink(void *ctx, const unsigned char *data, size_t len)
 }
 
 /*
- * Write a constant_memory worksheet straight into its zip entry: the XML is
- * deflated as it is written and the rows, deflated as they were written, are
- * copied in as they are. No uncompressed copy of the worksheet is staged.
+ * Write a part straight into its zip entry: assemble(ctx, xml) writes the
+ * XML into xml, which deflates it as it is written; a constant_memory
+ * worksheet's rows, deflated as they were written, are spliced in as they
+ * are. No uncompressed copy of the part is staged.
  */
 STATIC lxw_error
-_add_deflated_worksheet_to_zip(lxw_packager *self, lxw_worksheet *worksheet,
-                               const char *filename)
+_add_deflated_part_to_zip(lxw_packager *self, const char *filename,
+                          void (*assemble) (void *ctx,
+                                            lxw_deflate_stream *xml),
+                          void *ctx)
 {
     int16_t error;
     lxw_deflate_stream *xml;
@@ -1360,11 +1404,7 @@ _add_deflated_worksheet_to_zip(lxw_packager *self, lxw_worksheet *worksheet,
         return LXW_ERROR_MEMORY_MALLOC_FAILED;
     }
 
-    worksheet->file = xml->file;
-    worksheet->file_stream = xml;
-    lxw_worksheet_assemble_xml_file(worksheet);
-    worksheet->file_stream = NULL;
-    worksheet->file = NULL;
+    assemble(ctx, xml);
 
     /* A failure to write, or to splice in the rows, is kept in xml. */
     failed = lxw_deflate_stream_finish(xml) != 0;

@@ -231,6 +231,18 @@ typedef struct lxw_doc_properties {
  *   memory so that large files can be written efficiently. This option is off
  *   by default. See the note below for limitations when this mode is on.
  *
+ * - `sst_memory`: With `constant_memory`, a budget in bytes for the shared
+ *   string table. Strings go into the table until the next new string would
+ *   take it past the budget; later new strings are written inline, while
+ *   strings already in the table keep using it. After 4096 new strings in a
+ *   row the table looks up only every 61st string. When one of those is
+ *   found, lookups resume and stop again after 61 new strings in a row, or
+ *   after 4096 once a further string is found. 0, the default, writes
+ *   every string inline. The budget is approximate: it
+ *   counts each entry's element and string bytes, not allocator overhead.
+ *   Without `constant_memory` the table is unbounded and this option is
+ *   ignored. See also workbook_set_sst_memory().
+ *
  * - `tmpdir`: libxlsxwriter stores workbook data in temporary files prior to
  *   assembling the final XLSX file. The temporary files are created in the
  *   system's temp directory. If the default temporary directory isn't
@@ -255,7 +267,8 @@ typedef struct lxw_workbook_options {
     /** Optimize the workbook to use constant memory for worksheets. */
     uint8_t constant_memory;
 
-    /** Ceiling on shared string table memory usage */
+    /** `constant_memory` only: approximate shared string table budget in
+     *  bytes; 0 writes strings inline. */
     uint64_t sst_memory;
 
     /** Directory to use for the temporary files created by libxlsxwriter. */
@@ -377,6 +390,18 @@ lxw_workbook *workbook_new(const char *filename);
  * - `constant_memory`: This option reduces the amount of data stored in
  *   memory so that large files can be written efficiently. This option is off
  *   by default. See the note below for limitations when this mode is on.
+ *
+ * - `sst_memory`: With `constant_memory`, a budget in bytes for the shared
+ *   string table. Strings go into the table until the next new string would
+ *   take it past the budget; later new strings are written inline, while
+ *   strings already in the table keep using it. After 4096 new strings in a
+ *   row the table looks up only every 61st string. When one of those is
+ *   found, lookups resume and stop again after 61 new strings in a row, or
+ *   after 4096 once a further string is found. 0, the default, writes
+ *   every string inline. The budget is approximate: it
+ *   counts each entry's element and string bytes, not allocator overhead.
+ *   Without `constant_memory` the table is unbounded and this option is
+ *   ignored. See also workbook_set_sst_memory().
  *
  * - `tmpdir`: libxlsxwriter stores workbook data in temporary files prior to
  *   assembling the final XLSX file. The temporary files are created in the
@@ -960,6 +985,23 @@ lxw_error workbook_add_vba_project(lxw_workbook *workbook,
  * @return A #lxw_error.
  */
 lxw_error workbook_set_vba_name(lxw_workbook *workbook, const char *name);
+
+/**
+ * @brief Set the shared string table budget of a `constant_memory` workbook.
+ *
+ * @param workbook Pointer to a lxw_workbook instance.
+ * @param bytes    Budget in bytes; 0 writes every later string inline,
+ *                 including strings already in the table.
+ *
+ * Replaces the `sst_memory` given in #lxw_workbook_options. The budget applies
+ * to strings added after the call; strings already in the table keep their
+ * index, and lookups stopped by a run of new strings start again. In a
+ * workbook without `constant_memory` the call does nothing and the table is
+ * unbounded.
+ *
+ * @return A #lxw_error.
+ */
+lxw_error workbook_set_sst_memory(lxw_workbook *workbook, uint64_t bytes);
 
 void lxw_workbook_free(lxw_workbook *workbook);
 void lxw_workbook_assemble_xml_file(lxw_workbook *workbook);

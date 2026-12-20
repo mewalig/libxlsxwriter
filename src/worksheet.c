@@ -98,7 +98,7 @@ lxw_worksheet_new(lxw_worksheet_init_data *init_data)
     worksheet->hyperlinks->cached_row_num = LXW_ROW_MAX + 1;
     worksheet->comments->cached_row_num = LXW_ROW_MAX + 1;
 
-    
+
     if (init_data && init_data->optimize) {
         worksheet->array = calloc(LXW_COL_MAX, sizeof(struct lxw_cell *));
         GOTO_LABEL_ON_MEM_ERROR(worksheet->array, mem_error);
@@ -611,7 +611,7 @@ _new_string_cell(lxw_row_t row_num,
                  lxw_col_t col_num, int32_t string_id, char *sst_string,
                  lxw_format *format)
 {
-    lxw_cell *cell = calloc(1, sizeof(lxw_cell));
+    lxw_cell *cell = LXW_TESTABLE_ALLOC(calloc(1, sizeof(lxw_cell)));
     RETURN_ON_MEM_ERROR(cell, cell);
 
     cell->row_num = row_num;
@@ -631,7 +631,7 @@ STATIC lxw_cell *
 _new_inline_string_cell(lxw_row_t row_num,
                         lxw_col_t col_num, char *string, lxw_format *format)
 {
-    lxw_cell *cell = calloc(1, sizeof(lxw_cell));
+    lxw_cell *cell = LXW_TESTABLE_ALLOC(calloc(1, sizeof(lxw_cell)));
     RETURN_ON_MEM_ERROR(cell, cell);
 
     cell->row_num = row_num;
@@ -4579,47 +4579,64 @@ worksheet_write_number(lxw_worksheet *self,
     worksheet_write_rich_string()
 */
 static lxw_cell *
-_get_string_cell(lxw_worksheet *self, 
+_get_string_cell(lxw_worksheet *self,
                  lxw_row_t row_num, lxw_col_t col_num,
                  char *string, uint8_t is_rich_string,
                  lxw_format *format,
                  lxw_error *err) {
-  lxw_cell *cell = NULL;
-  *err = 0;
+  lxw_cell *cell;
+  char *string_copy;
+  *err = LXW_NO_ERROR;
 
-  if (!self->optimize) {
-    /* Get the SST element and string id. */
+  /* constant_memory mode shares plain strings while the SST budget lasts. */
+  if (!self->optimize
+      || (self->sst && self->sst->max_memory && !is_rich_string)) {
     struct sst_element *sst_element = lxw_get_sst_index(self->sst, string, is_rich_string);
 
-    if(!sst_element) {
-      *err = LXW_ERROR_SHARED_STRING_INDEX_NOT_FOUND;
-      return NULL;
-    } else {
+    if(sst_element) {
       if(is_rich_string == LXW_TRUE)
         free(string);
 
       cell = _new_string_cell(row_num, col_num, sst_element->index, sst_element->string, format);
+      if(!cell)
+        *err = LXW_ERROR_MEMORY_MALLOC_FAILED;
+      return cell;
+    }
+
+    /* constant_memory mode writes a string not in the SST inline. */
+    if(!self->optimize) {
+      if(is_rich_string == LXW_TRUE)
+        free(string);
+      *err = LXW_ERROR_SHARED_STRING_INDEX_NOT_FOUND;
+      return NULL;
     }
   }
 
-  if(!cell) {
-    char *string_copy;
-    /* Look for and escape control chars in the string. */
-    if(strpbrk(string, "\x01\x02\x03\x04\x05\x06\x07\x08\x0B\x0C"
-                "\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16"
-                    "\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F")) {
-      string_copy = lxw_escape_control_characters(string);
-      if(is_rich_string)
-        free(string);
-    } else if(is_rich_string)
-      string_copy = string;
-    else
-      string_copy = lxw_strdup(string);
-
+  /* Look for and escape control chars in the string. */
+  if(strpbrk(string, "\x01\x02\x03\x04\x05\x06\x07\x08\x0B\x0C"
+              "\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16"
+                  "\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F")) {
+    string_copy = lxw_escape_control_characters(string);
     if(is_rich_string)
-      cell = _new_inline_rich_string_cell(row_num, col_num, string_copy, format);
-    else
-      cell = _new_inline_string_cell(row_num, col_num, string_copy, format);
+      free(string);
+  } else if(is_rich_string)
+    string_copy = string;
+  else
+    string_copy = LXW_TESTABLE_ALLOC(lxw_strdup(string));
+
+  if(!string_copy) {
+    *err = LXW_ERROR_MEMORY_MALLOC_FAILED;
+    return NULL;
+  }
+
+  if(is_rich_string)
+    cell = _new_inline_rich_string_cell(row_num, col_num, string_copy, format);
+  else
+    cell = _new_inline_string_cell(row_num, col_num, string_copy, format);
+
+  if(!cell) {
+    free(string_copy);
+    *err = LXW_ERROR_MEMORY_MALLOC_FAILED;
   }
 
   return cell;
@@ -4657,7 +4674,7 @@ worksheet_write_string(lxw_worksheet *self,
                             (char *)string, LXW_FALSE, format, &err);
     if(err)
       return err;
-    
+
     _insert_cell(self, row_num, col_num, cell);
 
     return LXW_NO_ERROR;
@@ -5203,7 +5220,7 @@ worksheet_write_rich_string(lxw_worksheet *self,
     }
 
     cell = _get_string_cell(self, row_num, col_num, rich_string, LXW_TRUE, format, &err);
-                                      
+
     if(err)
       return err;
 
